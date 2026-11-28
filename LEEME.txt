@@ -1,0 +1,27 @@
+CONFIGURACION INICIAL (SOLO UNA VEZ)
+
+1. Crea un repositorio en GitHub y usa la rama main.
+2. Descomprime este paquete en tu celular.
+3. En el repositorio, pulsa Add file > Upload files.
+4. Sube TODO el contenido descomprimido, incluida la carpeta oculta .github y el archivo juego-inicial.zip. No subas la carpeta contenedora: sube lo que hay dentro.
+   IMPORTANTE: asegúrate de que la ruta quede exactamente .github/workflows/apk.yml.
+5. Pulsa Commit changes. GitHub Actions detectará juego-inicial.zip y empezará a compilar.
+6. Abre Actions, entra en la ejecución que comenzó y, cuando termine, descarga el artefacto editor-video-apk.
+
+PARA CADA ACTUALIZACION (LO QUE QUERIAS)
+
+1. En tu repositorio pulsa Add file > Upload files.
+2. Sube SOLO el nuevo ZIP de tu juego (puede tener cualquier nombre, pero debe terminar en .zip).
+3. Pulsa Commit changes.
+4. GitHub detectará el ZIP nuevo y compilará automáticamente. No reemplaces index.html ni package.json.
+5. Descarga el APK en Actions > ejecucion completada > Artifacts > editor-video-apk.
+
+REGLAS DEL ZIP
+- Debe contener index.html.
+- Debe incluir junto a index.html todos los archivos que usa el juego (CSS, JS, imagenes, sonidos, etc.).
+- Puede estar en la raiz del ZIP o dentro de una carpeta.
+- En cada commit sube un solo ZIP nuevo/actualizado.
+
+NOTAS
+- El APK generado es debug. Para instalar actualizaciones encima de una instalacion anterior se necesita configurar una firma de lanzamiento permanente; este flujo no configura esa firma.
+- Si Actions falla, abre la ejecucion y revisa el primer paso rojo.
