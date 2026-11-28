@@ -17,28 +17,34 @@ jobs:
     steps:
       - name: Descargar repositorio
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Detectar el ZIP subido
         id: zip
         shell: bash
         run: |
+          ZIP_PATH=""
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
-            mapfile -t ZIPS < <(jq -r '[.commits[].added[], .commits[].modified[]] | unique | .[] | select(test("\\.zip$"; "i"))' "$GITHUB_EVENT_PATH")
-            if [ "${#ZIPS[@]}" -ne 1 ]; then
-              echo "Se esperaba exactamente un ZIP nuevo o actualizado en este commit; encontrados: ${#ZIPS[@]}"
+            BEFORE="${{ github.event.before }}"
+            if [ -n "$BEFORE" ] && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+              mapfile -t ZIPS < <(git -c core.quotepath=false diff --name-only --diff-filter=AM "$BEFORE" "$GITHUB_SHA" -- '*.zip')
+            else
+              mapfile -t ZIPS < <(git -c core.quotepath=false show --name-only --diff-filter=AM --format= "$GITHUB_SHA" -- '*.zip')
+            fi
+            if [ "${#ZIPS[@]}" -eq 1 ]; then
+              ZIP_PATH="${ZIPS[0]}"
+            elif [ "${#ZIPS[@]}" -gt 1 ]; then
+              echo "Subiste más de un ZIP en el mismo commit; sube solo uno. Encontrados:"
               printf '%s\n' "${ZIPS[@]}"
               exit 1
             fi
-            ZIP_PATH="${ZIPS[0]}"
-          else
-            ZIP_PATH="$(find . -maxdepth 1 -type f -iname '*.zip' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
-            if [ -z "$ZIP_PATH" ]; then
-              echo "No se encontró ningún ZIP en la raíz del repositorio."
-              exit 1
-            fi
           fi
-          if [ ! -f "$ZIP_PATH" ]; then
-            echo "No se encontró el archivo: $ZIP_PATH"
+          if [ -z "$ZIP_PATH" ]; then
+            ZIP_PATH="$(git -c core.quotepath=false log --diff-filter=AM --name-only --format= -- '*.zip' | head -n1)"
+          fi
+          if [ -z "$ZIP_PATH" ] || [ ! -f "$ZIP_PATH" ]; then
+            echo "No se encontró ningún ZIP en el repositorio."
             exit 1
           fi
           echo "path=$ZIP_PATH" >> "$GITHUB_OUTPUT"
