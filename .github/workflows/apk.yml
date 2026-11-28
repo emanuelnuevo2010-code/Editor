@@ -1,4 +1,3 @@
-
 name: Construir APK desde ZIP
 
 on:
@@ -19,48 +18,90 @@ jobs:
       - name: Descargar repositorio
         uses: actions/checkout@v4
 
-      - name: Detectar ZIP
+      - name: Detectar el ZIP subido
         id: zip
         shell: bash
         run: |
-          mapfile -t ZIPS < <(jq -r '[.commits[].added[], .commits[].modified[]] | unique | .[] | select(test("\\.zip$"; "i"))' "$GITHUB_EVENT_PATH")
           if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            mapfile -t ZIPS < <(jq -r '[.commits[].added[], .commits[].modified[]] | unique | .[] | select(test("\\.zip$"; "i"))' "$GITHUB_EVENT_PATH")
             if [ "${#ZIPS[@]}" -ne 1 ]; then
-              echo "Se necesita subir exactamente un ZIP."
+              echo "Se esperaba exactamente un ZIP nuevo o actualizado en este commit; encontrados: ${#ZIPS[@]}"
+              printf '%s\n' "${ZIPS[@]}"
               exit 1
             fi
             ZIP_PATH="${ZIPS[0]}"
           else
-            ZIP_PATH="$(find . -maxdepth 1 -type f -iname '*.zip' | head -n1)"
+            ZIP_PATH="$(find . -maxdepth 1 -type f -iname '*.zip' -printf '%T@ %p\n' | sort -nr | head -n1 | cut -d' ' -f2-)"
+            if [ -z "$ZIP_PATH" ]; then
+              echo "No se encontró ningún ZIP en la raíz del repositorio."
+              exit 1
+            fi
           fi
-          test -f "$ZIP_PATH"
+          if [ ! -f "$ZIP_PATH" ]; then
+            echo "No se encontró el archivo: $ZIP_PATH"
+            exit 1
+          fi
           echo "path=$ZIP_PATH" >> "$GITHUB_OUTPUT"
+          echo "Se usará: $ZIP_PATH"
 
-      - name: Preparar Node y Java
+      - name: Preparar Node.js y Java
         uses: actions/setup-node@v4
         with:
           node-version: 20
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Extraer juego
+      - name: Extraer ZIP y preparar archivos web
+        shell: bash
         run: |
-          mkdir extracted www
+          rm -rf extracted www
+          mkdir -p extracted www
           unzip -q "${{ steps.zip.outputs.path }}" -d extracted
-          INDEX=$(find extracted -name index.html -type f | head -n1)
-          test -n "$INDEX"
-          cp -a "$(dirname "$INDEX")"/. www/
+          INDEX_FILE="$(find extracted -type f -name index.html -print -quit)"
+          if [ -z "$INDEX_FILE" ]; then
+            echo "ERROR: El ZIP no contiene un archivo index.html."
+            exit 1
+          fi
+          WEB_DIR="$(dirname "$INDEX_FILE")"
+          cp -a "$WEB_DIR"/. www/
+          echo "Archivos web preparados desde: $WEB_DIR"
+          test -f www/index.html
 
-      - name: Instalar dependencias
+      - name: Instalar Capacitor
         run: npm install
 
-      - name: Crear Android
+      - name: Crear proyecto Android
         run: npx cap add android
 
-      - name: Sincronizar
+      - name: Poner el icono de Clipo
+        shell: bash
+        run: |
+          if [ -f www/icon.png ] && [ -f www/icon-fg.png ]; then
+            command -v magick >/dev/null || command -v convert >/dev/null || sudo apt-get install -y imagemagick
+            CV=$(command -v magick || command -v convert)
+            RES=android/app/src/main/res
+            rm -f $RES/mipmap-*/ic_launcher*.png $RES/mipmap-*/ic_launcher*.webp
+            mkdir -p $RES/mipmap-anydpi-v26
+            for d in "mdpi 48 108" "hdpi 72 162" "xhdpi 96 216" "xxhdpi 144 324" "xxxhdpi 192 432"; do
+              set -- $d
+              mkdir -p $RES/mipmap-$1
+              $CV www/icon.png -resize $2x$2 $RES/mipmap-$1/ic_launcher.png
+              cp $RES/mipmap-$1/ic_launcher.png $RES/mipmap-$1/ic_launcher_round.png
+              $CV www/icon-fg.png -resize $3x$3 $RES/mipmap-$1/clipo_fg.png
+              $CV -size $3x$3 gradient:'#262932-#0e0f13' $RES/mipmap-$1/clipo_bg.png
+            done
+            for n in ic_launcher ic_launcher_round; do
+              printf '<?xml version="1.0" encoding="utf-8"?>\n<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n  <background android:drawable="@mipmap/clipo_bg"/>\n  <foreground android:drawable="@mipmap/clipo_fg"/>\n</adaptive-icon>\n' > $RES/mipmap-anydpi-v26/$n.xml
+            done
+            echo "Icono de Clipo puesto."
+          else
+            echo "El ZIP no trae icon.png e icon-fg.png: se queda el icono por defecto."
+          fi
+          rm -f www/icon.png www/icon-fg.png
+
+      - name: Sincronizar archivos
         run: npx cap sync android
 
       - name: Compilar APK
@@ -69,10 +110,11 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Guardar APK
+      - name: Publicar APK para descargar
         uses: actions/upload-artifact@v4
         with:
           name: editor-video-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
           retention-days: 30
           
