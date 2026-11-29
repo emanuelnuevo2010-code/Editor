@@ -41,7 +41,10 @@ jobs:
             fi
           fi
           if [ -z "$ZIP_PATH" ]; then
-            ZIP_PATH="$(git -c core.quotepath=false log --diff-filter=AM --name-only --format= -- '*.zip' | head -n1)"
+            # Toma el ZIP más reciente que todavía exista en el repo (sin "| head", que daba el error 141)
+            while IFS= read -r f; do
+              if [ -f "$f" ]; then ZIP_PATH="$f"; break; fi
+            done < <(git -c core.quotepath=false log --diff-filter=AM --name-only --format= -- '*.zip')
           fi
           if [ -z "$ZIP_PATH" ] || [ ! -f "$ZIP_PATH" ]; then
             echo "No se encontró ningún ZIP en el repositorio."
